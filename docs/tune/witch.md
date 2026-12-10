@@ -1,6 +1,6 @@
 # tune-top: witch
 - 目標: 環境1位に到達し、その後も環境勝率が上がらなくなるまで洗練する
-- 最後に検証したmaster: 3d8e7b4（2026-11-10 基準線を重み付き方式で取り直し）（対強豪平均 1位 60.0% / 2位 cryomancer 58.0%、seed1/60）
+- 最後に検証したmaster: 1bb3c91（2026-12-10 取り込み・基準線取り直し）（対強豪平均 1位 60.0% / 2位 cryomancer 58.0%、seed1/60）
 - 現在の推奨設定: gears=[buildMania, bindingLock] deck=[28,44,52,53,56,62,63,64,92,108,110,117] （試行52でスラッシュ5→補強工事117。旧 deck=[5,28,44,52,53,56,62,63,64,92,108,110]。試行45。旧: gears=[buildMania, reaper](試行43)、旧: gears=[buildMania, bindingLock](試行40)、gears=[lightToken, bindingLock] deck=[5,8,28,44,52,53,56,62,63,64,85,92]） AIフラグ=witchNoAnti=1・witchReserve=1（既定）
 - 完了判定の再確認（活力特売の採用後、`--rank --games 200 --seed 3 --target witch`）: 条件1 **1位 witch 81.2%** / 2位 poisoner 61.7%（差19.5pt）、条件2（`--envDeck varied`）**1位 witch 74.7%** / 2位 poisoner 60.5%（差14.2pt）。
 - 完了判定の再確認（witchReserve の採用後、`--rank --games 200 --seed 3 --target witch`）: 条件1 **1位 witch 78.3%** / 2位 poisoner 62.6%（差15.7pt）、条件2（`--envDeck varied`）**1位 witch 72.0%** / 2位 poisoner 60.9%（差11.1pt）。
@@ -17,9 +17,10 @@
 - 基準線(master 3d8e7b4・重み付き対強豪平均、`--rank --games 60 --seed 1 --write-strong`): **10位 witch 45.1%**(field 52.8%) / 1位 electrician 54.6%(差9.5pt)。`--target witch --games 60 --seed 1`: 46.4%±3.7。対面: dragonMiko 16%・magician 28%・pyromancer 30%・yinYangMaster 43%・necromancer 47%・keysmith 48%・tactician 52%・electrician 57%・giant 67%・cryomancer 77%・poisoner 78%。以前の数値は旧方式(field/強豪リスト)で比較不可。
 - 基準線(試行45採用後、master 3d8e7b4、`--rank --target witch --games 60 --seed 1`): **8位 witch 46.8%**(field 53.5%) / 1位 electrician 56.7%(差9.9pt) / 2位 keysmith 53.0%。最悪対面 対電気使い 23%。不利4・有利3。
 - 基準線(試行52採用後、`--rank --target witch --games 60 --seed 1`): **8位 witch 46.7%**(field 53.6%) / 1位 electrician 56.1%(差9.4pt)。採用前の同条件 46.8% と変わらず（seed1/60 では差が出ない。seed61/100 +7.5、seed62/200 +2.3 の合算で約+3〜4pt）。
+- 基準線(master 1bb3c91・dragonMiko 台頭後、`--rank --games 60 --seed 1 --write-strong`): **3位 witch 33.7%**(field 53.2%) / 1位 dragonMiko 83.3%(差49.6pt、不利な対面0) / 2位 electrician 40.3%。重み: dragonMiko 54.8%, electrician 8.7%, witch 5.3%, keysmith 5.2%, tactician 4.5%, cryomancer 4.2%, poisoner 3.7%, necromancer 3.2%, yinYangMaster 3.0%, magician 2.5%, pyromancer 2.2%, giant 2.1%, you 0.5%。魔女の対面(`--target witch --games 60 --seed 1`): you 97 / giant 87 / yinYangMaster 85 / pyromancer 70 / cryomancer 68 / poisoner 62 / tactician 57 / magician 40 / necromancer 28 / electrician 27 / keysmith 23 / **dragonMiko 23**。対強豪平均は事実上『対dragonMiko勝率』で決まる（重み55%）。一強のため issue #633 に追記（2026-12-10）。
 - 連続不採用回数: 1（試行52で採用後、試行53不採用）
 - 関連 issue: #224 凩の魔女が下位（トップ到達で解決）/ #233 洗練の積み残し / #225 毒・電気・帯電の全体指標が未計測（2026-10-28 に検索）
-- 状態: blocked(issue #461。試行52のスラッシュ→補強工事も順位表では変化なし(8位46.7%)。札の監査(試行53)も抜くと上がる札なし。ギア・デッキ・AIでは飽和。数値案待ち)
+- 状態: blocked(issue #633・#461。dragonMiko が対強豪平均83.3%で独走し、重みの55%を占める。魔女は対dragonMiko 23%で、ギア・デッキ・AIでは1位に届かない。dragonMiko 側の調整案待ち)
 
 ## 診断
 ### 勝ち筋
