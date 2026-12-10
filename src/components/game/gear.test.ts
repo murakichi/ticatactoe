@@ -422,8 +422,13 @@ describe('相手キャラ別の専用ギア（counterGearsFor）', () => {
         expect(counterGearsFor('tactician', ['cryomancer'])).toEqual(['springThunder', 'priceWreck']);
         expect(counterGearsFor('poisoner', ['cryomancer', 'cryomancer'])).toEqual(['springThunder', 'spellWard']);
         expect(counterGearsFor('keysmith', ['pyromancer'])).toEqual(['spellWard', 'lockBloom']); // 鍛冶師の🔥・火遁を呪詛除けで止める
-        expect(counterGearsFor('keysmith', ['yinYangMaster'])).toEqual(['reaper', 'lockBloom']);
-        expect(counterGearsFor('keysmith', ['electrician'])).toEqual(['reaper', 'lockBloom']);
+        expect(counterGearsFor('witch', ['dragonMiko'])).toEqual(['buildMania', 'priceWreck']); // 対 dragonMiko 9〜19→28〜31%
+        expect(counterGearsFor('witch', ['electrician'])).toEqual(['buildMania', 'reaper']); // 対電気使い 26.3→41.3%（通常の推奨は道連れの鍵。docs/tune/witch.md 試行49）
+        expect(counterGearsFor('witch', ['necromancer'])).toBeUndefined(); // 他の相手は通常の推奨のまま
+        expect(counterGearsFor('cryomancer', ['dragonMiko'])).toEqual(['priceWreck', 'snowball']); // 対 dragonMiko 勝ち 5〜18→18〜36（100試合あたり）
+        // 陰陽師・雷霆は標準の推奨（死神の鎌+芽吹きの錠）と同じなので専用ギアなし
+        expect(counterGearsFor('keysmith', ['yinYangMaster'])).toBeUndefined();
+        expect(counterGearsFor('keysmith', ['electrician'])).toBeUndefined();
         expect(counterGearsFor('keysmith', ['necromancer'])).toEqual(['harvest', 'lockBloom']);
         expect(counterGearsFor('keysmith', ['magician'])).toBeUndefined();
         expect(counterGearsFor('tactician', ['magician'])).toBeUndefined();
@@ -447,5 +452,14 @@ describe('相手キャラ別の専用ギア（counterGearsFor）', () => {
         expect(recommendedGearsAgainst('cryomancer', ['tactician'])).toEqual(recommendedGears('cryomancer'));
         expect(recommendedGearsAgainst('tactician', ['cryomancer'])).toEqual(['springThunder', 'priceWreck']);
         expect(recommendedGearsAgainst('tactician', ['giant'])).toEqual(recommendedGears('tactician'));
+    });
+});
+
+describe('龍神の巫女の専用ギア', () => {
+    it('相手が氷室の番人だけのときは、普請道楽＋春雷を使う。ほかの相手は通常の推奨', () => {
+        expect(counterGearsFor('dragonMiko', ['cryomancer'])).toEqual(['buildMania', 'springThunder']);
+        expect(counterGearsFor('dragonMiko', ['giant'])).toBeUndefined();
+        expect(recommendedGearsAgainst('dragonMiko', ['cryomancer'])).toEqual(['buildMania', 'springThunder']);
+        expect(recommendedGearsAgainst('dragonMiko', ['giant'])).toEqual(['buildMania', 'lastStand']);
     });
 });

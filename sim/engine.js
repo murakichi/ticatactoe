@@ -53,6 +53,7 @@ const deckMod = require('./shared/deck');
 const discountMod = require('./shared/discount');
 const comboMod = require('./shared/comboCost');
 const lifeBanMod = require('./shared/lifeBan');
+const passiveSealMod = require('./shared/passiveSeal');
 const bigMod = require('./shared/bigSkills');
 const objectsMod = require('./shared/objects');
 const darkPotMod = require('./shared/darkPot');
@@ -370,6 +371,8 @@ function newGame(opts = {}) {
         proliferate: fill(false),
         proliferateCount: fill(0),
         silenced: fill(false), // サイレンス: 立っている席は次の手番スキルを使えない
+        baseChars: chars.slice(), // 没個性の宴: 本来のキャラ（s.chars は無効中の席が『あなた』になる）
+        passiveSeal: fill(0), // 没個性の宴: 使った席の残りターン（その席の手番が終わるたびに1減る）
         lifeBan: fill(false), // 一寸の虫に魂なし: 立っている席は、その席の次の手番の終わりまでライフ3以下のコマを置けない
         chargeBuff: fill(0), // 静電気の季節: 残りターン数（その席が設置する駒に⚡）
         gearOff: fill(false), // 裸の王様: 立っている席のギアは、その席の次の手番の終わりまで無効（s.gears[seat] を空にして、元の装備を gearHeld に預かる）
@@ -460,6 +463,10 @@ function newGame(opts = {}) {
         lockPrev: fill(false), // 今の手番の頭の時点での lockSeen
         blessing: fill(0), // 施錠の加護: 残りの手番数
         blessingFresh: fill(false), // 施錠の加護を使った手番（その手番の終わりでは減らさない）
+        calm: fill(0), // 静養: 残りの手番数（その席の手番が終わるたびに1減る）
+        calmFresh: fill(false), // 静養のチャージをした手番（その手番の終わりでは減らさない）
+        loot: fill(0), // 戦利品: 次のスキルの割引の重ね数
+        surge: fill(0), // 昂り: 積み上がっているライフ期待値
         darkPotUsed: fill(false), // 一寸先は闇鍋をこの手番に使った（1手番に1度まで）
         chargeBase: fill(0), // 手番開始時点（と雷を食らわば皿までを撃った直後）の自陣の⚡の総数
         shikiPlaced: Array(n).fill(false), // 陰陽師: この手番に式神を置いたか（置くと以降の全スキルのコスト-1）
@@ -554,7 +561,7 @@ function gearCost(s, cost, isToken = false, seat = s.turn, key, withLeaf = true)
 }
 // 術中の加護: スキルを使った手番の間、装備した席のコマは効果(☠🔥⚡)のダメージを受けない。thermal の述語を、この試合の状態で差し込む
 function armWard(s) {
-    thermal.setEffectWard((sq) => hasGear(s.gears[SYMBOLS.indexOf(sq.player)], 'spellWard') && s.gearSkills[s.turn] > 0);
+    thermal.setEffectWard((sq) => (hasGear(s.gears[SYMBOLS.indexOf(sq.player)], 'spellWard') && s.gearSkills[s.turn] > 0) || s.calm[SYMBOLS.indexOf(sq.player)] > 0); // 術中の加護 / 静養
 }
 /** スキルを1回使ったことを記録する（四連の極意・連鎖割引・余韻の入力） */
 function noteSkillUsed(s, skillId, paid = 0) {
@@ -581,6 +588,8 @@ function spendMagic(s, amount, skillId) {
     }
     s.magic[s.turn] -= amount;
     noteSkillUsed(s, skillId, amount);
+    // 昂り: スキルを使うたびにこの手番のライフが+1（積み上げは手番の終わりに-1され、次の抽選の平均にも足される）
+    if (hasGear(s.gears[s.turn], 'skillSurge')) s.life += GP.surgeStep;
 }
 // シャッフル: 手札をデッキ（なければプール）から引き直す。スキル扱いではないので無料権のカウントには入らない
 function shuffleHand(s) {
@@ -636,7 +645,7 @@ function gearTurnView(s) {
         skills: s.gearSkills, echoReady: s.echoReady, echoNext: s.echoNext, kinds: s.skillKinds, discount: s.discount,
         oppSkilled: s.oppSkilled, oppSkillPrev: s.oppSkillPrev, shikiPlaced: s.shikiPlaced, fireBase: s.fireBase, plantPrev: s.plantPrev, plantBase: s.plantBase, placedPrev: s.placedPrev, placeBase: s.placeBase,
         leafBase: s.leafBase, darkPotUsed: s.darkPotUsed, tokenFree: s.tokenFree, bigCast: s.bigCast, pieceBase: s.pieceBase, turnSpent: s.turnSpent, oppBigSeen: s.oppBigSeen, oppBigPrev: s.oppBigPrev, marketUsed: s.marketUsed, chargeBase: s.chargeBase,
-        veil: s.veil, veilNext: s.veilNext, ward: s.ward, wardFresh: s.wardFresh, lockSeen: s.lockSeen, lockPrev: s.lockPrev, lockFreeUsed: s.lockFreeUsed, blessing: s.blessing, blessingFresh: s.blessingFresh,
+        veil: s.veil, veilNext: s.veilNext, ward: s.ward, wardFresh: s.wardFresh, lockSeen: s.lockSeen, lockPrev: s.lockPrev, lockFreeUsed: s.lockFreeUsed, blessing: s.blessing, blessingFresh: s.blessingFresh, calm: s.calm, calmFresh: s.calmFresh, loot: s.loot, surge: s.surge,
     };
     const r = {
         active: s.ruinActive, pending: s.ruinPending, ashActive: s.ashActive, ashPending: s.ashPending,
@@ -725,6 +734,9 @@ function advanceTurn(s) {
     }
     // サイレンスは「封じられた側の手番が終わるたび」に解除 (s.turn = 直前に動いた席)
     s.silenced[s.turn] = false;
+    // 没個性の宴: 使った席の手番が終わるたびに1減り、無効だった席のキャラが元に戻る
+    s.passiveSeal[s.turn] = passiveSealMod.tickPassiveSeal(s.passiveSeal[s.turn]);
+    applyPassiveSeal(s);
     s.tokenFree[s.turn] = false; // 無礼講は手番が終わると切れる
     s.lifeBan[s.turn] = false;
     // 静電気の季節の残りターンは、自分の手番が終わるたびに1減る
@@ -806,7 +818,7 @@ function advanceTurn(s) {
     }
     // 雪だるま: 引いたライフを数えて、手番ごとに期待値が1段積み上がる。10以上が3回出たらリセット
     const rampOn = hasGear(s.gears[next], 'snowball');
-    s.life = calculateLife(ch, s.yy[next], s.rng, (ch === 'poisoner' ? poisonCountFor(s.board, sym) : 0) + gear.gearLifeBonus(s.gears[next]) + (rampOn ? gear.rampBonus(s.ramp[next]) : 0) + objectsMod.objectLifeBonus(s.board, sym) + dragonMod.dragonLifeBonus(s.dragon[next]) + (lastStandActiveAgainst(s, next) ? GP.lastStandLife : 0), gear.gearLifeStd(s.gears[next], LIFE_STD));
+    s.life = calculateLife(ch, s.yy[next], s.rng, (ch === 'poisoner' ? poisonCountFor(s.board, sym) : 0) + gear.gearLifeBonus(s.gears[next]) + (rampOn ? gear.rampBonus(s.ramp[next]) : 0) + (hasGear(s.gears[next], 'skillSurge') ? s.surge[next] * GP.surgeStep : 0) + objectsMod.objectLifeBonus(s.board, sym) + dragonMod.dragonLifeBonus(s.dragon[next]) + (lastStandActiveAgainst(s, next) ? GP.lastStandLife : 0), gear.gearLifeStd(s.gears[next], LIFE_STD));
     if (rampOn) {
         s.ramp[next] = gear.rampAfterRoll(s.ramp[next], s.life);
         if (s.ramp[next].stack === 0) bumpStat(s, 'snowballReset');
@@ -1042,7 +1054,7 @@ function placeMove(s, i) {
     const spreadOrigins = [];
     if (decayNow) {
         // 自然減衰・🔥と毒の継続ダメージ・ロックの期限切れ・毒で0になったコマの消滅は本番(decay.ts)の生成物
-        const d = decayMod.decayBoard(board, i, s.chars, SYMBOLS, decayMod.isCrowded(board, seatCount(s))); // 満杯の盤面は自然減衰がもう1回
+        const d = decayMod.decayBoard(board, i, s.chars, SYMBOLS, decayMod.isCrowded(board, seatCount(s)), s.calm.map((c) => c > 0)); // 満杯の盤面は自然減衰がもう1回
         if (d.flameKills > 0) bumpStat(s, 'flameKill', d.flameKills);
         if (d.emptyLockSpawns.length > 0) bumpStat(s, 'emptyLockSpawn', d.emptyLockSpawns.length);
         for (const k of d.spreadOrigins) {
@@ -1078,6 +1090,7 @@ function placeMove(s, i) {
     // 復讐の刃: 奪われた側は魔力を得る（1手の獲得は上限あり）。奪った側が装備していれば魔力を失う
     const vengeanceGained = {};
     if (capturedFrom) {
+        if (hasGear(s.gears[s.turn], 'conquestDiscount')) { s.loot[s.turn] += 1; bumpStat(s, 'conquestLoot'); } // 戦利品
         vengeanceGain(s, seatOf(capturedFrom), vengeanceGained);
         if (hasGear(s.gears[s.turn], 'vengeance')) s.magic[s.turn] = Math.max(0, s.magic[s.turn] - GP.vengeancePenalty);
     }
@@ -1155,6 +1168,8 @@ function endTurn(s) {
 
 function onClickCharge(s) {
     s.magic[s.turn] += costsOf(s).onClickCharge;
+    // 静養: チャージすると、続く自分の手番 restTurns 回の間、自陣のライフが減らない（使った手番の終わりでは減らさない）
+    if (hasGear(s.gears[s.turn], 'chargeRest')) { s.calm[s.turn] = GP.restTurns; s.calmFresh[s.turn] = true; bumpStat(s, 'chargeRest'); }
     endTurn(s);
 }
 function onClickAddLife(s) {
@@ -1677,6 +1692,20 @@ function onClickFreeToken(s) {
     bumpStat(s, 'freeToken');
 }
 
+// 没個性の宴 (idx 137): 次の自分の手番の終わりまで、相手全員のキャラのパッシブと固有スキルを無効にする（『あなた』扱い。ギアは対象外）。
+// s.chars を in-place で書き換えるので、s.chars を持つ呼び出し側（コスト・電撃・毒など）はそのまま無効後のキャラを見る [FAITHFUL] Game.tsx onClickPassiveSeal
+function applyPassiveSeal(s) {
+    passiveSealMod.effectiveCharacters(s.baseChars, s.passiveSeal).forEach((c, i) => { s.chars[i] = c; });
+}
+function passiveSealLegal() { return true; }
+function onClickPassiveSeal(s) {
+    const pay = calculateCost(s, costsOf(s).onClickPassiveSeal, false, false, 'onClickPassiveSeal');
+    s.passiveSeal[s.turn] = passiveSealMod.PASSIVE_SEAL_TURNS;
+    applyPassiveSeal(s);
+    spendMagic(s, pay, 'onClickPassiveSeal');
+    bumpMagicCount(s);
+    bumpStat(s, 'passiveSeal');
+}
 // 夜の帳 (idx 98): 次の相手全員の手番の間、相手のスキルコストを+3する（自分は影響を受けない） [FAITHFUL] Game.tsx onClickNightVeil
 function nightVeilLegal() { return true; }
 function onClickNightVeil(s) {
@@ -2765,6 +2794,7 @@ const SKILLS = {
     burnOff: onClickBurnOff,
     freeToken: onClickFreeToken,
     nightVeil: onClickNightVeil,
+    passiveSeal: onClickPassiveSeal,
     graveDiscount: onClickGraveDiscount,
     poisonWard: onClickPoisonWard,
     graveOffering: onClickGraveOffering,
@@ -2798,7 +2828,7 @@ function renderBoard(s) {
 }
 
 module.exports = {
-    skillRestrictedByObjects, placedThisTurn, objectSkillLegal, objectLegal, perfectGameLegal, smallFryTargets, nightVeilLegal, graveDiscountLegal, poisonWardLegal, graveOfferingLegal, firstFrostLegal, firstFrostTargets, gatherLegal, burnOffLegal, burnOffTargets, freeTokenLegal,
+    skillRestrictedByObjects, placedThisTurn, objectSkillLegal, objectLegal, perfectGameLegal, smallFryTargets, nightVeilLegal, passiveSealLegal, graveDiscountLegal, poisonWardLegal, graveOfferingLegal, firstFrostLegal, firstFrostTargets, gatherLegal, burnOffLegal, burnOffTargets, freeTokenLegal,
     tinderLegal, tinderCandidates, bonfireLegal, mulchLegal, autumnLegal, leafFrostLegal, springWindLegal, kimonCandidates, fireWheelLegal, stripLegal, boltSilenceLegal, chargeSeasonLegal, bristleLegal, chargeHealLegal, leafDropLegal, leafAllLegal, leafCloakLegal, kindlingLegal, releaseLegal, stashLegal, thunderFireLegal, thunderFireTargets,
     spendMagic, shuffleHand, HEART, CIRCLE, SYMBOLS, MAX_PLAYERS, seatOf, boardSizeFor, DECAY_PER_ROUND_MIN_PLAYERS, CHARACTERS, skillCosts, SKILLS,
     makeRng, normRand, calculateLife, calculateWinner, settleWinner, findEmptyIndexes, SHIKIGAMI_BLAST_DAMAGE, isShikigami, newShikigami, exeShikigamiBlast, SHIKIGAMI_LIFE,

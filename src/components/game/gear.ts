@@ -45,6 +45,9 @@ export type GearId =
     | 'budSeed'
     | 'groundRent'
     | 'sturdyBuild'
+    | 'chargeRest'
+    | 'conquestDiscount'
+    | 'skillSurge'
     | 'lockBloom'
     | 'rubbleBase';
 
@@ -119,6 +122,12 @@ export const GEAR_PARAMS = {
     rentMagic: 1,
     /** 頑丈な建材: 設置するオブジェクトの初期ライフへの加算 */
     buildLife: 3,
+    /** 静養: チャージしてから自陣のライフが減らない手番数（自分の手番が終わるたびに1減る） */
+    restTurns: 3,
+    /** 戦利品: 敵のコマを奪取するたびに、次に使うスキルのコストから引く値（重ねがけ。スキルを使うとリセット） */
+    conquestCut: 1,
+    /** 昂り: スキルを使うたびに増えるライフ期待値（手番の終わりに1減る） */
+    surgeStep: 1,
     /** 瓦礫の礎: 自陣の大岩以外のオブジェクトが壊されたとき、1つにつきの魔力 */
     rubbleMagic: 1,
 } as const;
@@ -160,6 +169,9 @@ export const GEARS: GearDef[] = [
     { id: 'budSeed', name: '芽吹き', icon: '🌷', desc: `ライフ${P.budSeedLife}以上のコマを設置するとき、バッズを付与` },
     { id: 'rubbleBase', name: '瓦礫の礎', icon: '🪨', desc: `自陣の大岩以外のオブジェクトが壊されると、その位置に大岩を置きマジック+${P.rubbleMagic}` },
     { id: 'groundRent', name: '地代', icon: '💰', desc: `手番開始時、自陣のオブジェクト1つにつきマジック+${P.rentMagic}` },
+    { id: 'conquestDiscount', name: '戦利品', icon: '🏴', desc: `敵のコマを奪取するたびに、次に使うスキルのコストが${P.conquestCut}下がる（重なる。スキルを使うとリセット）` },
+    { id: 'skillSurge', name: '昂り', icon: '📈', desc: `スキルを使うたびにライフの期待値が${P.surgeStep}増える（手番の終わりに${P.surgeStep}減る）` },
+    { id: 'chargeRest', name: '静養', icon: '🛌', desc: `チャージすると、${P.restTurns}ターンの間自陣のライフが減らない` },
     { id: 'sturdyBuild', name: '頑丈な建材', icon: '🧱', desc: `設置するオブジェクトの初期ライフ+${P.buildLife}` },
     { id: 'buildMania', name: '普請道楽', icon: '🔨', desc: `自陣にオブジェクトが無いとき、オブジェクト設置スキルのコスト-${P.buildPlaceCut}、ある間は全スキルのコスト-${P.buildAllCut}` },
     { id: 'lastStand', name: '土壇場の防壁', icon: '🏰', desc: `初めて相手が列を揃えて勝つとき、かわりにその列と自陣のコマが消滅。以降、相手の手番開始時のマジック+${P.lastStandMagic}・ライフ平均+${P.lastStandLife}` },
@@ -202,6 +214,8 @@ export type CostContext = {
     ash?: number;
     /** 普請道楽: 自陣にオブジェクトがあるか */
     ownObjects?: boolean;
+    /** 戦利品: 次のスキルに掛かる割引の重ね数（敵のコマを奪取した回数。スキルを使うと0） */
+    loot?: number;
 };
 
 /** キャラ固有のスキル（病炎の契りの対象外）。skillCosts のキー */
@@ -289,6 +303,7 @@ export const adjustCostByGear = (cost: number, gears: Gears, ctx: CostContext, i
     if (hasGear(gears, 'ruinSurge') && ctx.ruin) delta -= P.ruinDiscount;
     if (hasGear(gears, 'ashOffering')) delta -= P.ashDiscount * (ctx.ash ?? 0);
     // 普請道楽: 自陣にオブジェクトが無いときはオブジェクトを設置するスキルが-2、ある間は全スキル-3（設置スキルの-2は無いときだけ。重ならない）
+    if (hasGear(gears, 'conquestDiscount')) delta -= P.conquestCut * (ctx.loot ?? 0);
     if (hasGear(gears, 'buildMania')) delta -= ctx.ownObjects ? P.buildAllCut : skillKey && OBJECT_PLACE_KEYS.has(skillKey) ? P.buildPlaceCut : 0;
     const next = cost + delta;
     return delta < 0 ? Math.min(cost, Math.max(1, next)) : next;
@@ -338,7 +353,7 @@ export const randomGears = (slots: number, rng: () => number = Math.random): Gea
  * 測っていないキャラは、全キャラで一貫して効いた頑健にする。
  */
 export const RECOMMENDED_GEARS: Partial<Record<CharacterId, GearId[]>> = {
-    dragonMiko: ['buildMania', 'rubbleBase'], // 普請道楽: 建造物がある間は全スキル-3（祈りがコスト1）、無いときも祈りは-2。瓦礫の礎: 壊された建造物の位置に大岩＋魔力+1。堅牢のみ 2.8% → 37.8%/36.7%（4x4・対強豪平均・seed1/60, seed2/100。docs/tune/dragonMiko.md）
+    dragonMiko: ['buildMania', 'lastStand'], // 普請道楽: 建造物がある間は全スキル-3（祈りがコスト1）。土壇場の防壁: 巫女のあいだの1回分の保険（龍の防壁は別）。順位表（重み付き対強豪平均・4x4・seed1/60）で 瓦礫の礎の組 52.8%（4位）→ 58.9%（1位。2位 electrician 53.4%）。春雷の組は 55.1%（差0.9pt）。docs/tune/dragonMiko.md
     you: ['luckyPurse', 'titanCost', 'sturdy'],
     tactician: ['lastStand', 'priceWreck'],
     magician: ['snowball', 'ironLock'], // luckyPurse から差し替え（堅牢の鍵。強豪5体 seed71/100: 48.5→56.7、対ネクロ 7→19・対陰陽師 30→42。走査 seed62/40: 54.5→65.1。docs/tune/magician.md 試行91）
@@ -347,10 +362,11 @@ export const RECOMMENDED_GEARS: Partial<Record<CharacterId, GearId[]>> = {
     necromancer: ['reaper', 'lastStand'], // 復讐の刃から差し替え（死神の鎌: ライフ0の駒が壊れて墓地が貯まり、全スキル軽減が効く）。対強豪6体 seed190/150: 40.8→63.8、seed200/200: 38.3→61.2。docs/tune/necromancer.md 試行53
     poisoner: ['snowball', 'spellWard'], // 対強豪平均 33.5→43.0%（seed2/200, z≈5.3。旧 lastStand,spellWard）。死神の鎌,spellWard は 37.5%
     electrician: ['budSeed', 'harvest'], // 芽吹き+収穫: 旧主案 lightToken,harvest より対強豪平均 +5.7pt（57.0→62.8, seed2/200）。docs/tune/electrician.md
-    // 氷室の番人・煉獄の鍛冶師は未計測。全キャラで一貫して効いた頑健＋収穫を暫定で選ぶ
-    cryomancer: ['lightToken', 'lastStand'],
+    // 氷室の番人: 死神の鎌（氷結や🔥で作ったライフ0の駒の掃除）＋雪だるま。lightToken,lastStand から差し替え。
+    // --scan gears（seed91/60）→ 対全キャラ seed92/100: 48.3→62.0%。環境順位（--rank seed3/200）は 10位→1位 対強豪58.5%（2位との差 4.2pt）。reaper,lastStand は 54.9%（電気技師と同率1位）
+    cryomancer: ['reaper', 'snowball'],
     pyromancer: ['afterglow', 'budSeed'], // 2026-11-10: vengeance→budSeed。対6強豪 約41→58%（seed3/4, 各100試合。主に対魔法使い 33→83%）。強くて突出してもよい（ユーザー方針）。旧: 余韻+復讐の刃(tune-top #50。呪詛除けは対witch等で劣る)
-    keysmith: ['lastStand', 'lockBloom'], // 芽吹きの錠: 低ライフの自陣のコマをロックで守りバッズも付ける。封鎖の断を優先する立ち回りとセットで 対強豪平均 53〜54.5%（docs/tune/keysmith.md 試行16・17）
+    keysmith: ['reaper', 'lockBloom'], // 死神の鎌: ライフが上がり、ライフ0の駒を奪える。背水の陣→死神の鎌で対強豪平均 seed5/60 52.9→58.6, seed9/100 55.0→60.4（陰陽師25〜29→42〜48, 雷霆27〜28→54〜55, 鍛冶師32〜37→61〜78。巨人17〜18→2〜7に下がる）。docs/tune/keysmith.md 試行27
     witch: ['buildMania', 'bindingLock'], // 2026-11-10 tune-top: reaper→bindingLock。対強豪平均 43.2→47.6%(seed2/200、seed1/60 でも 46.4→52.5%)。対巨人57→87・対陰陽師53→74・対鍛冶師18→56 だが対電気使い42→27。旧: 普請道楽+死神の鎌(砦/市場を立てるAIと砦/市場入りデッキとセット。tune-top 試行44: 最新masterで対強豪平均 seed3/200 29.9→52.7%、seed2/100 41.3→52.3%。ギアだけ・札だけだと16〜23%に悪化)。旧: lightToken+bindingLock。以下は旧: 🍂トークンのコスト軽減＋道連れの鍵(トークンで置いたコマに70%でロック。ロック中は奪われず削られないので🍂が長生きする)。tune-top: 環境勝率 69.0→77.7%(seed2/200)。旧: priceWreck(21.9→33.8%)。🍂付きトークンは収穫/伝播に乗らない
 };
 
@@ -396,6 +412,12 @@ export const COUNTER_GEARS: Partial<Record<CharacterId, Partial<Record<Character
         cryomancer: ['springThunder', 'priceWreck'],
         pyromancer: ['spellWard', 'priceWreck'], // 36→63%（seed2/3, 各150試合。呪詛除けが鍛冶師の🔥を止める）
     },
+    // 龍神の巫女（#527）: 氷室の氷結で建造物・列を凍らされる。春雷（自陣のリーチを塞ぐ氷結を1つ解く）が効く。
+    // 普請道楽は祈りをコスト1にする柱なので残し、瓦礫の礎と入れ替える。--target dragonMiko --opp cryomancer（4x4）:
+    // 7.3→75.0%（seed4/100）、4.4→77.0%（seed5/100）。鍵師向けの土壇場の防壁（12.8→34.4%、300試合、差は有意でない）は保留（docs/tune/dragonMiko.md）
+    dragonMiko: {
+        cryomancer: ['buildMania', 'springThunder'],
+    },
     // 巨人・ネクロの対氷室(芽吹き/春雷)は個別には効くが、軍師・毒使い・巨人・ネクロの4者に狙われて氷室が環境最下位(27.0%)になるので外した。
     // 軍師・毒使いだけに絞ると 氷室 35.5%・環境の幅 26.3pt（専用ギアなし 26.0）
     pyromancer: {
@@ -406,6 +428,9 @@ export const COUNTER_GEARS: Partial<Record<CharacterId, Partial<Record<Character
         pyromancer: ['buildMania', 'spellWard'], // 19→63%（同。呪詛除けが鍛冶師の🔥を止める）
         // 死神の鎌: 雷霆の帯電したライフ0のコマを手番終了時に壊す。通常の推奨(道連れの鍵)より 26.3→41.3%（seed22/300、--target witch --opp electrician）。docs/tune/witch.md 試行49
         electrician: ['buildMania', 'reaper'],
+        // 龍神の巫女（dragonMiko）に対して、通常の推奨 [buildMania, reaper] の死神の鎌を価格破壊に替える。
+        // --target witch --opp dragonMiko --games 100〜150: seed2021 10.5→27.6、seed2022 18.8→31.3、seed2023 9.3→28.0（走査 seed2011/30 でも 14.8→36.7）。play-learn 2026-11-11
+        dragonMiko: ['buildMania', 'priceWreck'],
     },
     poisoner: {
         cryomancer: ['springThunder', 'spellWard'],
@@ -413,6 +438,8 @@ export const COUNTER_GEARS: Partial<Record<CharacterId, Partial<Record<Character
     },
     cryomancer: {
         electrician: ['lightToken', 'reaper'], // 24→64%（同）
+        // 龍神の巫女（dragonMiko）に対して、通常の推奨 [reaper, snowball] の死神の鎌を価格破壊に替える（勝ち 5→18 / 9→31 / 18→36、seed2031〜2033。決着した試合の勝率は 16→39% / 18→46% / 33→53%）。play-learn 2026-11-11
+        dragonMiko: ['priceWreck', 'snowball'],
         // 術中の加護が🔥・☠のエフェクトダメージを止め、死神の鎌でライフ0の駒（鍛冶師・毒使いが削ったコマ）を掃除する。
         // 「あなた」の対鍛冶師の戦略（spellWard 入りの専用ギア。docs/tune/you.md）を番人に取り入れた。--target cryomancer --opp X --gears …（seed83/300・seed84/400）:
         // 対鍛冶師 9.0〜12.0→72.3〜74.3%、対毒使い 71.4〜74.3→79.9〜83.8%。専用デッキは作らない（デッキの専用化は「あなた」だけ）
@@ -426,9 +453,6 @@ export const COUNTER_GEARS: Partial<Record<CharacterId, Partial<Record<Character
     // 鍛冶師の火遁・🔥は呪詛除け（誰かがスキルを使ったターンの間、効果ダメージが通らない）が止める。「あなた」の対鍛冶師と同じ。鍵師 31.7→83.3%（seed5/60, 1枠入れ替え走査の最良。docs/tune/keysmith.md 試行26）
     keysmith: {
         pyromancer: ['spellWard', 'lockBloom'],
-        // 死神の鎌: ライフが上がり、ライフ0の駒を奪える。陰陽師29→48%、雷霆28→54%（seed9/100。seed5/60 でも 41.7 / 55.0 で再現）
-        yinYangMaster: ['reaper', 'lockBloom'],
-        electrician: ['reaper', 'lockBloom'],
         necromancer: ['harvest', 'lockBloom'], // 81→88%（seed9/100）。seed5/60 でも最良帯
     },
 };

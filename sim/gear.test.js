@@ -703,6 +703,76 @@ test('大岩: コスト1で、2ターンのロック付きの効果なしオブ�
     assert.strictEqual(place([['sturdyBuild'], []]).bind, 8);
 });
 
+test('静養: チャージすると、続く自分の手番3回の間、自陣のコマは自然減衰・🔥・☠を受けない(相手のコマは受ける)', () => {
+    const setup = (gears) => {
+        const s = game(gears);
+        s.board[5] = { player: H, bind: 40, effects: [{ effect: '🔥' }, { effect: '☠' }] };
+        s.board[6] = { player: C, bind: 40, effects: [{ effect: '🔥' }, { effect: '☠' }] };
+        return s;
+    };
+    const s = setup([['chargeRest'], []]);
+    e.SKILLS.charge(s); // 💙がチャージ(ターン終了)
+    assert.strictEqual(s.calm[0], 3);
+    assert.strictEqual(s.calmFresh[0], false, '使った手番の終わりで印は消える');
+    // 続く自分の手番3回(相手の手番をはさむ)の間は減らない
+    for (let k = 0; k < 3; k++) {
+        const before = s.board[6].bind;
+        e.placeMove(s, 8 + k * 2); // ⭕(着手のたびに減衰が走る)
+        assert.strictEqual(s.board[5].bind, 40, `${k + 1}回目の手番前まで減らない`);
+        assert.ok(s.board[6].bind < before, '相手のコマは減る');
+        e.placeMove(s, 9 + k * 2); // 💙(自分の手番が1回終わる)
+    }
+    assert.strictEqual(s.calm[0], 0, '3回の手番が終わると切れる');
+    e.placeMove(s, 15);
+    e.placeMove(s, 0);
+    assert.ok(s.board[5].bind < 40, '切れたあとは減る');
+    const t = setup([[], []]);
+    e.SKILLS.charge(t);
+    e.placeMove(t, 8); // ⭕の着手で減衰が走る
+    assert.ok(t.board[5].bind < 40, 'ギアなしなら減る');
+});
+
+test('戦利品: 敵のコマを奪取するたびに次のスキルのコストが1下がり(重なる)、スキルを使うとリセット', () => {
+    const s = game([['conquestDiscount'], []]);
+    s.board[5] = { player: C, bind: 0, effects: [] };
+    s.board[6] = { player: C, bind: 0, effects: [] };
+    assert.strictEqual(e.gearCost(s, 5, false, 0, 'onClickShuffle'), 5);
+    s.life = 5;
+    e.placeMove(s, 5); // 💙がライフ0の⭕のコマを奪取 → ⭕の手番
+    e.placeMove(s, 0); // ⭕
+    s.life = 5;
+    assert.strictEqual(s.loot[0], 1);
+    e.placeMove(s, 6); // もう1つ奪取
+    assert.strictEqual(s.loot[0], 2, '重なる');
+    e.placeMove(s, 1); // ⭕
+    assert.strictEqual(e.gearCost(s, 5, false, 0, 'onClickShuffle'), 3, '次のスキルは-2');
+    assert.strictEqual(e.gearCost(s, 1, false, 0, 'onClickShuffle'), 1, '下限1');
+    s.magic[0] = 10;
+    e.SKILLS.addLife(s); // スキルを使う
+    assert.strictEqual(s.loot[0], 0, 'スキルを使うとリセット');
+    assert.strictEqual(e.gearCost(s, 5, false, 0, 'onClickShuffle'), 5);
+});
+
+test('昂り: スキルを使うたびにこの手番のライフ+1。積み上げは手番の終わりに-1され、次の抽選の平均に足される', () => {
+    const s = game([['skillSurge'], []]);
+    const base = s.life;
+    s.magic[0] = 20;
+    e.SKILLS.addLife(s);
+    e.SKILLS.addLife(s);
+    assert.strictEqual(s.surge[0], 2);
+    assert.ok(s.life >= base + 2, 'ライフがスキルの回数ぶん増える(ライフ3の効果もあるため以上)');
+    e.placeMove(s, 0); // 手番終了
+    assert.strictEqual(s.surge[0], 1, '手番の終わりに-1');
+    e.placeMove(s, 1); // ⭕ → 💙の手番(抽選の平均に+1)
+    e.placeMove(s, 2);
+    assert.strictEqual(s.surge[0], 0, 'さらに手番が終わると0');
+    const t = game([[], []]);
+    t.magic[0] = 20;
+    const tb = t.life;
+    e.SKILLS.addLife(t);
+    assert.ok(t.life === tb + 3, '装備なしは+3のみ');
+});
+
 test('ランダム付与: 重複なしで指定枠数、すべて既知のギア', () => {
     const rng = e.makeRng(3);
     for (let k = 0; k < 50; k++) {
