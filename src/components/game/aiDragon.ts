@@ -23,18 +23,6 @@ export const DRAGON_EMPTY_RESERVE = 4;
 /** 1手番に祈りを重ねる上限（覚醒に必要な建造物の数） */
 export const PRAYER_MAX_PER_TURN = AWAKEN_BUILDINGS;
 
-/** 盤の4つの角を斜めに切る4マスの組（囲める範囲が最大6マス） */
-export const cornerCuts = (size: number): number[][] => {
-    const at = (r: number, c: number): number => r * size + c;
-    const d = 3;
-    return [
-        [0, 1, 2, 3].map((r) => at(r, d - r)),
-        [0, 1, 2, 3].map((r) => at(r, size - 1 - d + r)),
-        [0, 1, 2, 3].map((r) => at(size - 1 - r, d - r)),
-        [0, 1, 2, 3].map((r) => at(size - 1 - r, size - 1 - d + r)),
-    ];
-};
-
 const lockedEmpty = (): SquareInfo => ({ player: undefined, bind: 0, effects: [{ effect: '🔑' as const }] });
 
 export interface DragonMethods {
@@ -45,7 +33,7 @@ export interface DragonMethods {
     boltSilencePlan(this: AIPlayer, args: PlanMoveArgs, real: SquareInfo[]): { clicks: { skill: string; target: number; target2?: number }[]; cost: number } | null;
     /** 巫女/龍: 相手の即勝ちマスに大岩を置いて塞ぐ（手札に大岩があり、魔力が足りるとき）。置けなければ null */
     blockWithBoulders(this: AIPlayer, args: PlanMoveArgs, real: SquareInfo[], masked: SquareInfo[]): AIResult | null;
-    /** 巫女: 次に建造物を置く（祈りで引く）マス。角を斜めに切る型のうち、すでに建造物が多く置けるものへ寄せる。無ければ null */
+    /** 巫女: 次に建造物を置く（祈りで引く）マス。4つを直線で結んだ範囲が広くなるよう散らす。無ければ null */
     mikoBuildCell(this: AIPlayer, real: SquareInfo[], me: Player): number | null;
     /** 龍: 建造物を置くマス。周囲8マスの敵コマが多い空きマス。1つも巻き込めなければ null */
     dragonBuildCell(this: AIPlayer, real: SquareInfo[], me: Player): number | null;
@@ -69,18 +57,17 @@ export const dragonMethods: DragonMethods = {
             }
             if (best) return best.cell;
         }
+        // 1〜3つ目: 4つを直線で結んだ範囲が広くなるよう、すでにある自陣の建造物から遠い空きマス（最初は盤の角）に置く。
+        // 同点なら番号の小さいマス
         const size = Math.round(Math.sqrt(real.length));
-        const mine = (i: number): boolean => isBuilding(real[i]) && real[i].player === me;
+        const own = ownBuildingCells(real, me);
         let best: { cell: number; score: number } | null = null;
-        for (const cut of cornerCuts(size)) {
-            const have = cut.filter(mine).length;
-            const open = cut.filter((i) => objectLandable(real[i]));
-            // 型の4マスのうち、建造物でも空きでもないマス（敵のコマなど）があれば、この型は作れない
-            if (have + open.length < AWAKEN_BUILDINGS || open.length === 0) continue;
-            // 角に近い（囲む範囲が広い）マスから置く。同点なら番号の小さいマス
-            const cell = open[0];
-            const score = have * 10 - cut.indexOf(cell);
-            if (!best || score > best.score) best = { cell, score };
+        for (let i = 0; i < real.length; i++) {
+            if (!objectLandable(real[i])) continue;
+            const r = Math.floor(i / size);
+            const c = i % size;
+            const spread = own.length === 0 ? -Math.min(r, size - 1 - r) - Math.min(c, size - 1 - c) : Math.min(...own.map((j) => Math.abs(Math.floor(j / size) - r) + Math.abs((j % size) - c)));
+            if (!best || spread > best.score) best = { cell: i, score: spread };
         }
         return best ? best.cell : null;
     },

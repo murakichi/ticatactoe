@@ -337,7 +337,7 @@ export const useTurnEffects = (g: TurnEffectsScope, late: () => GameLate) => {
                 gearLifeBonus(nextGears) +
                 (rampOn ? ramp.bonus : 0) +
                 objectLifeForNext + // 生命の泉
-                dragonLifeBonus(dragon[nextSeat]) + // 龍神の巫女（龍）: ベース+N+4
+                dragonLifeBonus(dragon[nextSeat]) + // 龍神の巫女（龍）: 3+N
                 (standBonus ? GEAR_PARAMS.lastStandLife : 0),
             gearLifeStd(nextGears, LIFE_STD)
         );

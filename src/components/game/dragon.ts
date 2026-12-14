@@ -1,7 +1,7 @@
 // 龍神の巫女（#527）の純粋ロジック。Game.tsx・sim/engine.js・AIPlayer.ts が同じ関数を呼ぶ (#289)。
 //  - 巫女: 自陣の建造物（isBuilding。式神を除く）が AWAKEN_BUILDINGS 個になると龍に覚醒する
-//  - 覚醒: 建造物が囲んだ範囲と自陣の建造物をすべて消滅させ、消したマスの数 N を記録する
-//  - 龍: ライフ平均 5+N+4、手番開始魔力 +N。防壁（相手が列を揃える勝ちを止める）を内蔵し、発動すると巫女に戻る
+//  - 覚醒: 自陣の建造物を直線で結んだ範囲（盤の端は壁にしない）と自陣の建造物をすべて消滅させ、消したマスの数 N を記録する
+//  - 龍: ライフ平均 3+N、手番開始魔力 +N。防壁（相手が列を揃える勝ちを止める）を内蔵し、発動すると巫女に戻る。自陣のオブジェクトが破壊されても巫女に戻る
 //  - 龍の咆哮: 自陣のオブジェクト全ての周囲8マスの敵コマを破壊し、そのあと自陣のオブジェクト全てに⚡を設置する
 import { CharacterId } from '../../types/Character';
 import { isBuilding } from '../../types/ObjectKind';
@@ -16,9 +16,8 @@ import { OBJECT_DEFS, OBJECT_KINDS, ObjectKind, objectLandableCells } from './ob
 export const AWAKEN_BUILDINGS = 4;
 /** 巫女のライフ平均（通常5から-2）。util.ts の LIFE_MEANS.dragonMiko と同値 */
 export const MIKO_LIFE_MEAN = 3;
-/** 龍のライフ平均 = 通常のベース + N + この値 */
-export const DRAGON_LIFE_BASE = 5;
-export const DRAGON_LIFE_PLUS = 4;
+/** 龍のライフ平均 = この値 + N（巫女の MIKO_LIFE_MEAN と同じ 3 から、覚醒で消したマス数ぶん上がる） */
+export const DRAGON_LIFE_BASE = 3;
 /** 覚醒の N の上限（暫定: 上限なし。測定してから決める。#527 の数値の懸念） */
 export const DRAGON_N_CAP = Infinity;
 
@@ -36,49 +35,47 @@ const empty = (): SquareInfo => ({ player: undefined, bind: 0, effects: [] });
 export const ownBuildingCells = (board: SquareInfo[], player: Player): number[] =>
     board.map((sq, i) => (isBuilding(sq) && sq.player === player ? i : -1)).filter((i) => i !== -1);
 
+type Pt = { r: number; c: number };
+const cross = (o: Pt, a: Pt, b: Pt): number => (a.r - o.r) * (b.c - o.c) - (a.c - o.c) * (b.r - o.r);
+
+/** 点の凸包（反時計回り。一直線に並ぶ点は端の2点だけが残る）。点が2つ以下ならそのまま返す */
+const convexHull = (points: Pt[]): Pt[] => {
+    const pts = [...points].sort((x, y) => x.r - y.r || x.c - y.c);
+    if (pts.length <= 2) return pts;
+    const half = (list: Pt[]): Pt[] => {
+        const h: Pt[] = [];
+        for (const p of list) {
+            while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+            h.push(p);
+        }
+        h.pop();
+        return h;
+    };
+    return [...half(pts), ...half([...pts].reverse())];
+};
+
 /**
  * 自陣の建造物が囲んだマス（建造物自身は含まない）。
- * 壁 = 自陣の建造物（盤の端も壁）。壁以外のマスを縦横の連結で分け、最も大きい連結成分を『外』、それ以外をすべて『囲まれた範囲』とする。
- * 盤の端が壁なので、4つの建造物で盤の角を斜めに切ると、角側の三角形（最大6マス）が囲まれる。
- * 最大の成分が同数なら、最も小さい番号のマスを含む成分を『外』にする（結果を決まりにするため）。
+ * 自陣の建造物のマスの中心を直線で結んだ多角形（凸包）の、線の上と内側にあるマス。盤の端は壁にしない。
+ * 一直線に並んだときは、結んだ線の上のマスだけ。
  */
 export const enclosedCells = (board: SquareInfo[], player: Player): number[] => {
     const size = Math.round(Math.sqrt(board.length));
-    const wall = (i: number): boolean => isBuilding(board[i]) && board[i].player === player;
-    const comp = new Array<number>(board.length).fill(-1);
-    const groups: number[][] = [];
-    for (let start = 0; start < board.length; start++) {
-        if (wall(start) || comp[start] !== -1) continue;
-        const id = groups.length;
-        const cells: number[] = [];
-        const stack = [start];
-        comp[start] = id;
-        while (stack.length) {
-            const i = stack.pop() as number;
-            cells.push(i);
-            const r = Math.floor(i / size);
-            const c = i % size;
-            const next = [r > 0 ? i - size : -1, r < size - 1 ? i + size : -1, c > 0 ? i - 1 : -1, c < size - 1 ? i + 1 : -1];
-            for (const j of next) {
-                if (j >= 0 && !wall(j) && comp[j] === -1) {
-                    comp[j] = id;
-                    stack.push(j);
-                }
-            }
+    const own = ownBuildingCells(board, player);
+    if (own.length < 2) return [];
+    const pt = (i: number): Pt => ({ r: Math.floor(i / size), c: i % size });
+    const hull = convexHull(own.map(pt));
+    const inside = (p: Pt): boolean => {
+        if (hull.length === 2) {
+            const [a, b] = hull;
+            return cross(a, b, p) === 0 && p.r >= Math.min(a.r, b.r) && p.r <= Math.max(a.r, b.r) && p.c >= Math.min(a.c, b.c) && p.c <= Math.max(a.c, b.c);
         }
-        groups.push(cells);
-    }
-    if (groups.length <= 1) return [];
-    // 外 = 最大の成分（同数なら先に見つかった＝最小番号のマスを含む成分）
-    let outside = 0;
-    groups.forEach((g, k) => {
-        if (g.length > groups[outside].length) outside = k;
-    });
+        return hull.every((h, k) => cross(h, hull[(k + 1) % hull.length], p) >= 0);
+    };
+    const wall = new Set(own);
     const out: number[] = [];
-    groups.forEach((g, k) => {
-        if (k !== outside) out.push(...g);
-    });
-    return out.sort((a, b) => a - b);
+    for (let i = 0; i < board.length; i++) if (!wall.has(i) && inside(pt(i))) out.push(i);
+    return out;
 };
 
 export type AwakenPlan = {
@@ -105,9 +102,9 @@ export const applyAwaken = (board: SquareInfo[], plan: AwakenPlan): number => {
     return plan.n;
 };
 
-/** 龍のライフ平均の加算分（巫女のライフ平均 MIKO_LIFE_MEAN に対して、龍は DRAGON_LIFE_BASE+N+DRAGON_LIFE_PLUS） */
+/** 龍のライフ平均の加算分（巫女のライフ平均 MIKO_LIFE_MEAN に対して、龍は DRAGON_LIFE_BASE+N） */
 export const dragonLifeBonus = (state: DragonState): number =>
-    state.form === 'dragon' ? DRAGON_LIFE_BASE + state.n + DRAGON_LIFE_PLUS - MIKO_LIFE_MEAN : 0;
+    state.form === 'dragon' ? DRAGON_LIFE_BASE + state.n - MIKO_LIFE_MEAN : 0;
 
 /** 龍の手番開始時の魔力加算 */
 export const dragonMagicBonus = (state: DragonState): number => (state.form === 'dragon' ? state.n : 0);
@@ -193,3 +190,11 @@ export const applyBulwark = (board: SquareInfo[], winner: Player, holder: Player
 /** 龍の防壁を持つ席（龍の形態の龍神の巫女で、勝者 winner 以外）。いなければ -1 */
 export const dragonBulwarkHolder = (characters: readonly CharacterId[], dragon: readonly DragonState[], symbols: readonly Player[], winner: Player): number =>
     characters.findIndex((c, seat) => c === 'dragonMiko' && dragon[seat]?.form === 'dragon' && symbols[seat] !== winner);
+
+/**
+ * 自陣のオブジェクトが破壊されたマス（prev にあった自陣のオブジェクトが、next では空きマスになっている）。
+ * 乗っ取られたマス（持ち主が変わってオブジェクトが残る）は含まない。龍の形態はこれが1つでもあると巫女に戻る。
+ * 比べる区間に自分の手番を含めない（覚醒で自分から消す建造物は、壊されたことに数えない）。
+ */
+export const destroyedOwnObjectCells = (prev: readonly SquareInfo[], next: readonly SquareInfo[], player: Player): number[] =>
+    prev.map((sq, i) => (sq.object !== undefined && sq.player === player && next[i].player === undefined && !next[i].object ? i : -1)).filter((i) => i !== -1);

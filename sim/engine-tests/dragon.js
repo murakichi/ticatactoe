@@ -9,17 +9,29 @@ const at = (r, c) => r * 5 + c;
 const build = (s, i, p = '💙') => { s.board[i] = objectsMod.newObject(p, 'fort'); };
 const CORNER = [at(0, 3), at(1, 2), at(2, 1), at(3, 0)];
 
-test('龍神の巫女: 4つ目の建造物を置くと覚醒し、囲んだ範囲と建造物が消えて N が決まる', () => {
+test('龍神の巫女: 4つ目の建造物を置くと覚醒し、結んだ範囲と建造物が消えて N が決まる（四隅なら全マス）', () => {
+    const s = five('dragonMiko', 'you');
+    s.turn = 0;
+    const corners = [at(0, 0), at(0, 4), at(4, 0), at(4, 4)];
+    corners.slice(0, 3).forEach((i) => build(s, i));
+    s.board[at(2, 2)] = { player: '⭕', bind: 3, effects: [] };
+    s.objectPlacing = 'fort';
+    assert.strictEqual(e.placeMove(s, corners[3]), true);
+    assert.strictEqual(s.dragon[0].form, 'dragon');
+    assert.strictEqual(s.dragon[0].n, 25, '盤の全マス');
+    assert.strictEqual(s.board[at(2, 2)].player, undefined, '結んだ範囲の敵コマは消える');
+    assert.strictEqual(s.board[corners[0]].object, undefined, '建造物も消える');
+});
+
+test('龍神の巫女: 盤の端は壁にしない。角を斜めに切る並び（結ぶ線の上にマスが無い）では N=4', () => {
     const s = five('dragonMiko', 'you');
     s.turn = 0;
     CORNER.slice(0, 3).forEach((i) => build(s, i));
     s.board[at(0, 0)] = { player: '⭕', bind: 3, effects: [] };
     s.objectPlacing = 'fort';
     assert.strictEqual(e.placeMove(s, CORNER[3]), true);
-    assert.strictEqual(s.dragon[0].form, 'dragon');
-    assert.strictEqual(s.dragon[0].n, 10, '囲んだ6 + 建造物4');
-    assert.strictEqual(s.board[at(0, 0)].player, undefined, '囲んだ範囲の敵コマは消える');
-    assert.strictEqual(s.board[CORNER[0]].object, undefined, '建造物も消える');
+    assert.strictEqual(s.dragon[0].n, 4);
+    assert.strictEqual(s.board[at(0, 0)].player, '⭕', '範囲の外のコマは消えない');
 });
 
 test('龍神の巫女: 覚醒前の建造物は3つまでなら巫女のまま', () => {
@@ -31,7 +43,7 @@ test('龍神の巫女: 覚醒前の建造物は3つまでなら巫女のまま',
     assert.strictEqual(s.dragon[0].form, 'miko');
 });
 
-test('龍神の巫女: 龍になると手番開始の魔力が N 増え、ライフ平均は 5+N+4', () => {
+test('龍神の巫女: 龍になると手番開始の魔力が N 増え、ライフ平均は 3+N', () => {
     const s = five('dragonMiko', 'you');
     s.dragon[0] = { form: 'dragon', n: 6 };
     s.turn = 1;
@@ -127,14 +139,14 @@ test('瓦礫の礎: 自分の手番に消えた建造物（覚醒）は対象外
     assert.ok(s.board.every((q) => q.object !== 'boulder'), '大岩は置かれない');
 });
 
-test('龍神の巫女: 建造物の置き方に形は問わない（バラバラに4つでも覚醒。囲みが無ければ N=4）', () => {
+test('龍神の巫女: 建造物の置き方に形は問わない（バラバラに4つでも覚醒。結んだ範囲ぶん N が増える）', () => {
     const s = five('dragonMiko', 'you');
     s.turn = 0;
     [at(0, 0), at(2, 4), at(4, 1), at(3, 3)].slice(0, 3).forEach((i) => build(s, i));
     s.objectPlacing = 'fort';
     assert.strictEqual(e.placeMove(s, at(3, 3)), true);
     assert.strictEqual(s.dragon[0].form, 'dragon');
-    assert.strictEqual(s.dragon[0].n, 4, '囲みが無いので建造物4つぶんだけ');
+    assert.ok(s.dragon[0].n > 4, '建造物4つ + 結んだ範囲のマス');
 });
 
 test('龍神の巫女: 設置以外の経路（敵のオブジェクトの乗っ取り）で4つになっても、手番の終わりに覚醒する', () => {
@@ -153,4 +165,28 @@ test('一言居士・お一人様限りの札でスキルが無視されても�
     let n = 0;
     while (!s.winner && n++ < 600) d.playTurn(s); // 以前は Maximum call stack size exceeded
     assert.ok(n > 10, '最後まで進む');
+});
+
+test('龍神の巫女: 龍のあいだに自陣のオブジェクトが自分以外の手番に破壊されたら巫女に戻る。乗っ取られただけでは戻らない', () => {
+    const s = five('dragonMiko', 'you');
+    s.dragon[0] = { form: 'dragon', n: 6 };
+    build(s, at(2, 2));
+    build(s, at(1, 1));
+    s.turn = 1;
+    e.advanceTurn(s); // 席1の手番が終わり、席0（龍）の手番の頭を記録
+    assert.strictEqual(s.turn, 0);
+    s.turn = 0;
+    s.currentTurn++;
+    e.advanceTurn(s); // 龍の手番が終わり、席1の手番の頭を記録
+    assert.strictEqual(s.turn, 1);
+    s.board[at(1, 1)] = { ...s.board[at(1, 1)], player: '⭕' }; // 乗っ取り: オブジェクトは残る
+    s.currentTurn++;
+    e.advanceTurn(s);
+    assert.strictEqual(s.dragon[0].form, 'dragon', '乗っ取りは破壊ではない');
+    s.turn = 1;
+    s.board[at(2, 2)] = { player: undefined, bind: 0, effects: [] }; // 席1の手番に破壊された
+    s.currentTurn++;
+    e.advanceTurn(s);
+    assert.strictEqual(s.dragon[0].form, 'miko', '巫女に戻る');
+    assert.strictEqual(s.dragon[0].n, 0);
 });
