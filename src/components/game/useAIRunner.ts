@@ -10,7 +10,7 @@ import { SquareInfo } from '../../types/SquareInfo';
 import { randomPick } from '../../util';
 import { MAX_REROLLS, rerollBudget } from './AIPlayer';
 import { planAITurn, resolveMoveCell } from './aiTurn';
-import { boardWinner, newPieceBlocked } from './objects';
+import { boardWinner, newPieceBlocked, ownPieceCount } from './objects';
 import { GearId, hasGear } from './gear';
 import { Discount } from './discount';
 import { GameLate } from './gameLate';
@@ -65,7 +65,10 @@ export const useAIRunner = (g: AIRunnerScope, late: () => GameLate) => {
                 else if (rest.length === 0 && currentAI) {
                     // 着手マスはスキル実行前の盤面で決めてある。ランダム設置のトークンなどでそのマスが埋まり（⚡付き自陣コマは無敵で
                     // 触れない）クリックが無視されると、手番が進まず止まる。今の盤面で打ち直し、無ければチャージでパスする
-                    const cell = resolveMoveCell(currentAI, currentBoard, characters, late().life, next, late().lifeBan[turnSeat], newPieceBlocked(currentBoard, currentTurnPlayer, late().placedThisTurn));
+                    // この手番に置いたコマの数は、いま見ている盤面から数える。late().placedThisTurn は直前のスキル（トークン）で増えた分が
+                    // まだ反映されておらず、お一人様限りの札で空きマスに置けないのにクリックして、手番が進まず止まった
+                    const placedNow = Math.max(0, ownPieceCount(currentBoard, currentTurnPlayer) - gearTurn.current.pieceBase[turnSeat]);
+                    const cell = resolveMoveCell(currentAI, currentBoard, characters, late().life, next, late().lifeBan[turnSeat], newPieceBlocked(currentBoard, currentTurnPlayer, placedNow));
                     if (cell !== null) late().onCellClick(cell);
                     else late().onClickCharge();
                 } else late().onCellClick(next);
