@@ -31,10 +31,10 @@ export const newDragonState = (): DragonState => ({ form: 'miko', n: 0 });
 export const DRAGON_LIFETIME = 10;
 
 /** 龍の手番が1つ終わったときの経過。10ターン目なら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
-export const tickDragonAge = (state: DragonState): { state: DragonState; expired: boolean } => {
+export const tickDragonAge = (state: DragonState, lifetime: number = DRAGON_LIFETIME): { state: DragonState; expired: boolean } => {
     if (state.form !== 'dragon') return { state, expired: false };
     const age = (state.age ?? 0) + 1;
-    return { state: { ...state, age }, expired: age >= DRAGON_LIFETIME };
+    return { state: { ...state, age }, expired: age >= lifetime };
 };
 
 /** 期限切れ: 自陣のオブジェクトをすべて破壊して空きマスにする（式神を含む。board を直接書き換える）。壊したマスを返す */

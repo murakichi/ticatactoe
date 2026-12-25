@@ -89,7 +89,7 @@ describe('龍神の巫女（#527）', () => {
         const mk = (): SquareInfo[] => Array.from({ length: 16 }, () => ({ player: undefined, bind: 0, effects: [] } as SquareInfo));
         const prev = mk();
         prev[0] = { player: '💙', bind: 5, effects: [], object: 'fort' };
-        prev[1] = { player: '💙', bind: 5, effects: [], object: 'tree' };
+        prev[1] = { player: '💙', bind: 5, effects: [], object: 'bigTree' };
         prev[2] = { player: '⭕', bind: 5, effects: [], object: 'fort' };
         prev[3] = { player: '💙', bind: 3, effects: [] };
         const next = prev.slice();

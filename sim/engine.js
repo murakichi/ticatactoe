@@ -698,7 +698,7 @@ function advanceTurn(s) {
     dragonCheck(s); // 龍神の巫女: 手番の終わりまでに建造物が4つに届いていれば覚醒（敵のオブジェクトの乗っ取りなど、設置以外の経路。本番は盤面の変化で判定する）
     // 龍の期限: 龍の手番が終わるたびに経過を数え、10ターン目の終わりに自陣のオブジェクトをすべて破壊して巫女に戻る [FAITHFUL] useTurnEffects.ts
     if (s.chars[s.turn] === 'dragonMiko' && s.dragon[s.turn].form === 'dragon') {
-        const t = dragonMod.tickDragonAge(s.dragon[s.turn]);
+        const t = dragonMod.tickDragonAge(s.dragon[s.turn], process.env.DRAGON_LIFETIME ? +process.env.DRAGON_LIFETIME : undefined);
         if (t.expired) {
             dragonMod.expireDragonObjects(s.board, SYMBOLS[s.turn]);
             s.dragon[s.turn] = dragonMod.newDragonState();
