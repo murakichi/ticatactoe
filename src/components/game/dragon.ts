@@ -28,9 +28,9 @@ export type DragonState = { form: DragonForm; n: number; age?: number };
 export const newDragonState = (): DragonState => ({ form: 'miko', n: 0 });
 
 /** 龍でいられる自分の手番の数。覚醒した手番を1ターン目と数え、この数に達した手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る */
-export const DRAGON_LIFETIME = 10;
+export const DRAGON_LIFETIME = 8;
 
-/** 龍の手番が1つ終わったときの経過。10ターン目なら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
+/** 龍の手番が1つ終わったときの経過。期限のターンなら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
 export const tickDragonAge = (state: DragonState, lifetime: number = DRAGON_LIFETIME): { state: DragonState; expired: boolean } => {
     if (state.form !== 'dragon') return { state, expired: false };
     const age = (state.age ?? 0) + 1;

@@ -191,17 +191,17 @@ test('龍神の巫女: 龍のあいだに自陣のオブジェクトが自分以
     assert.strictEqual(s.dragon[0].n, 0);
 });
 
-test('龍神の巫女: 龍になって10ターン目の手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る', () => {
+test('龍神の巫女: 龍になって8ターン目の手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る', () => {
     const s = five('dragonMiko', 'you');
     s.dragon[0] = { form: 'dragon', n: 6 };
     build(s, at(2, 2));
     build(s, at(1, 1));
     s.board[at(3, 3)] = { player: '⭕', bind: 5, effects: [], object: 'fort' }; // 敵のオブジェクトは残る
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 8; i++) {
         s.turn = 0;
         s.currentTurn++;
         e.advanceTurn(s);
-        if (i < 10) {
+        if (i < 8) {
             assert.strictEqual(s.dragon[0].form, 'dragon', i + 'ターン目はまだ龍');
             assert.ok(s.board[at(2, 2)].object, '建造物は残る');
         }

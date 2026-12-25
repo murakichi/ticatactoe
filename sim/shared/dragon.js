@@ -18,8 +18,8 @@ exports.DRAGON_N_CAP = Infinity;
 const newDragonState = () => ({ form: 'miko', n: 0 });
 exports.newDragonState = newDragonState;
 /** 龍でいられる自分の手番の数。覚醒した手番を1ターン目と数え、この数に達した手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る */
-exports.DRAGON_LIFETIME = 10;
-/** 龍の手番が1つ終わったときの経過。10ターン目なら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
+exports.DRAGON_LIFETIME = 8;
+/** 龍の手番が1つ終わったときの経過。期限のターンなら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
 const tickDragonAge = (state, lifetime = exports.DRAGON_LIFETIME) => {
     var _a;
     if (state.form !== 'dragon')

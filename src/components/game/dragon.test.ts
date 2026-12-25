@@ -130,7 +130,7 @@ describe('龍神の巫女（#527）', () => {
         expect(r.destroyed).toBe(0);
         expect(b[at(5, 2, 3)].player).toBe('⭕');
     });
-    it('10ターン経過: 龍の手番の終わりに数え、10ターン目で自陣のオブジェクトをすべて破壊する（敵のものと通常のコマは残る）', () => {
+    it('期限経過: 龍の手番の終わりに数え、期限のターンで自陣のオブジェクトをすべて破壊する（敵のものと通常のコマは残る）', () => {
         let st = { form: 'dragon' as const, n: 6 };
         for (let i = 1; i < DRAGON_LIFETIME; i++) {
             const t = tickDragonAge(st);
