@@ -408,6 +408,7 @@ export const useCellClick = (g: CellClickScope, late: () => GameLate) => {
         // お一人様限りの札: この手番に新しいコマを置いたあとは、空きマスに置けない
         if (!currentBoard[i].player && newPieceBlocked(currentBoard, currentTurnPlayer, placedThisTurn)) {
             addLog('お一人様限りの札: この手番はもう新しいコマを置けない');
+            if (currentAI) late().onClickCharge(); // AIの着手が弾かれると手番が進まず止まるので、チャージでパスする
             return;
         }
         setCaptureChoice(null);
