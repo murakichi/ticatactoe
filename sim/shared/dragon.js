@@ -1,7 +1,7 @@
 // 自動生成: src/components/game/dragon.ts (node scripts/gen-sim-shared.js)。手で編集しない。
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.dragonBulwarkHolder = exports.applyBulwark = exports.pickPrayerKind = exports.prayerUsable = exports.prayerKinds = exports.roarUsable = exports.roar = exports.roarVictims = exports.dragonMagicBonus = exports.dragonLifeBonus = exports.applyAwaken = exports.awakenPlan = exports.enclosedCells = exports.ownBuildingCells = exports.isDragonMiko = exports.newDragonState = exports.DRAGON_N_CAP = exports.DRAGON_LIFE_PLUS = exports.DRAGON_LIFE_BASE = exports.MIKO_LIFE_MEAN = exports.AWAKEN_BUILDINGS = void 0;
+exports.destroyedOwnObjectCells = exports.dragonBulwarkHolder = exports.applyBulwark = exports.pickPrayerKind = exports.prayerUsable = exports.prayerKinds = exports.roarUsable = exports.roar = exports.roarVictims = exports.dragonMagicBonus = exports.dragonLifeBonus = exports.applyAwaken = exports.awakenPlan = exports.enclosedCells = exports.ownBuildingCells = exports.isDragonMiko = exports.expireDragonObjects = exports.tickDragonAge = exports.DRAGON_LIFETIME = exports.newDragonState = exports.DRAGON_N_CAP = exports.DRAGON_LIFE_BASE = exports.MIKO_LIFE_MEAN = exports.AWAKEN_BUILDINGS = void 0;
 const ObjectKind_1 = require("./ObjectKind");
 const boardGeometry_1 = require("./boardGeometry");
 const charge_1 = require("./charge");
@@ -11,66 +11,84 @@ const objects_1 = require("./objects");
 exports.AWAKEN_BUILDINGS = 4;
 /** 巫女のライフ平均（通常5から-2）。util.ts の LIFE_MEANS.dragonMiko と同値 */
 exports.MIKO_LIFE_MEAN = 3;
-/** 龍のライフ平均 = 通常のベース + N + この値 */
-exports.DRAGON_LIFE_BASE = 5;
-exports.DRAGON_LIFE_PLUS = 4;
+/** 龍のライフ平均 = この値 + N（巫女の MIKO_LIFE_MEAN と同じ 3 から、覚醒で消したマス数ぶん上がる） */
+exports.DRAGON_LIFE_BASE = 3;
 /** 覚醒の N の上限（暫定: 上限なし。測定してから決める。#527 の数値の懸念） */
 exports.DRAGON_N_CAP = Infinity;
 const newDragonState = () => ({ form: 'miko', n: 0 });
 exports.newDragonState = newDragonState;
+/** 龍でいられる自分の手番の数。覚醒した手番を1ターン目と数え、この数に達した手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る */
+exports.DRAGON_LIFETIME = 8;
+/** 龍の手番が1つ終わったときの経過。期限のターンなら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
+const tickDragonAge = (state, lifetime = exports.DRAGON_LIFETIME) => {
+    var _a;
+    if (state.form !== 'dragon')
+        return { state, expired: false };
+    const age = ((_a = state.age) !== null && _a !== void 0 ? _a : 0) + 1;
+    return { state: { ...state, age }, expired: age >= lifetime };
+};
+exports.tickDragonAge = tickDragonAge;
+/** 期限切れ: 自陣のオブジェクトをすべて破壊して空きマスにする（式神を含む。board を直接書き換える）。壊したマスを返す */
+const expireDragonObjects = (board, player) => {
+    const cells = [];
+    board.forEach((sq, i) => {
+        if (sq.object !== undefined && sq.player === player) {
+            board[i] = empty();
+            cells.push(i);
+        }
+    });
+    return cells;
+};
+exports.expireDragonObjects = expireDragonObjects;
 const isDragonMiko = (c) => c === 'dragonMiko';
 exports.isDragonMiko = isDragonMiko;
 const empty = () => ({ player: undefined, bind: 0, effects: [] });
 /** 自陣の建造物のマス（昇順） */
 const ownBuildingCells = (board, player) => board.map((sq, i) => ((0, ObjectKind_1.isBuilding)(sq) && sq.player === player ? i : -1)).filter((i) => i !== -1);
 exports.ownBuildingCells = ownBuildingCells;
+const cross = (o, a, b) => (a.r - o.r) * (b.c - o.c) - (a.c - o.c) * (b.r - o.r);
+/** 点の凸包（反時計回り。一直線に並ぶ点は端の2点だけが残る）。点が2つ以下ならそのまま返す */
+const convexHull = (points) => {
+    const pts = [...points].sort((x, y) => x.r - y.r || x.c - y.c);
+    if (pts.length <= 2)
+        return pts;
+    const half = (list) => {
+        const h = [];
+        for (const p of list) {
+            while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0)
+                h.pop();
+            h.push(p);
+        }
+        h.pop();
+        return h;
+    };
+    return [...half(pts), ...half([...pts].reverse())];
+};
 /**
  * 自陣の建造物が囲んだマス（建造物自身は含まない）。
- * 壁 = 自陣の建造物（盤の端も壁）。壁以外のマスを縦横の連結で分け、最も大きい連結成分を『外』、それ以外をすべて『囲まれた範囲』とする。
- * 盤の端が壁なので、4つの建造物で盤の角を斜めに切ると、角側の三角形（最大6マス）が囲まれる。
- * 最大の成分が同数なら、最も小さい番号のマスを含む成分を『外』にする（結果を決まりにするため）。
+ * 自陣の建造物のマスの中心を直線で結んだ多角形（凸包）の、線の上と内側にあるマス。盤の端は壁にしない。
+ * 一直線に並んだときは、結んだ線の上のマスだけ。
  */
 const enclosedCells = (board, player) => {
     const size = Math.round(Math.sqrt(board.length));
-    const wall = (i) => (0, ObjectKind_1.isBuilding)(board[i]) && board[i].player === player;
-    const comp = new Array(board.length).fill(-1);
-    const groups = [];
-    for (let start = 0; start < board.length; start++) {
-        if (wall(start) || comp[start] !== -1)
-            continue;
-        const id = groups.length;
-        const cells = [];
-        const stack = [start];
-        comp[start] = id;
-        while (stack.length) {
-            const i = stack.pop();
-            cells.push(i);
-            const r = Math.floor(i / size);
-            const c = i % size;
-            const next = [r > 0 ? i - size : -1, r < size - 1 ? i + size : -1, c > 0 ? i - 1 : -1, c < size - 1 ? i + 1 : -1];
-            for (const j of next) {
-                if (j >= 0 && !wall(j) && comp[j] === -1) {
-                    comp[j] = id;
-                    stack.push(j);
-                }
-            }
-        }
-        groups.push(cells);
-    }
-    if (groups.length <= 1)
+    const own = (0, exports.ownBuildingCells)(board, player);
+    if (own.length < 2)
         return [];
-    // 外 = 最大の成分（同数なら先に見つかった＝最小番号のマスを含む成分）
-    let outside = 0;
-    groups.forEach((g, k) => {
-        if (g.length > groups[outside].length)
-            outside = k;
-    });
+    const pt = (i) => ({ r: Math.floor(i / size), c: i % size });
+    const hull = convexHull(own.map(pt));
+    const inside = (p) => {
+        if (hull.length === 2) {
+            const [a, b] = hull;
+            return cross(a, b, p) === 0 && p.r >= Math.min(a.r, b.r) && p.r <= Math.max(a.r, b.r) && p.c >= Math.min(a.c, b.c) && p.c <= Math.max(a.c, b.c);
+        }
+        return hull.every((h, k) => cross(h, hull[(k + 1) % hull.length], p) >= 0);
+    };
+    const wall = new Set(own);
     const out = [];
-    groups.forEach((g, k) => {
-        if (k !== outside)
-            out.push(...g);
-    });
-    return out.sort((a, b) => a - b);
+    for (let i = 0; i < board.length; i++)
+        if (!wall.has(i) && inside(pt(i)))
+            out.push(i);
+    return out;
 };
 exports.enclosedCells = enclosedCells;
 /** 覚醒できるか（自陣の建造物が4つ以上）。できるなら消すマスの計画を返す */
@@ -91,8 +109,8 @@ const applyAwaken = (board, plan) => {
     return plan.n;
 };
 exports.applyAwaken = applyAwaken;
-/** 龍のライフ平均の加算分（巫女のライフ平均 MIKO_LIFE_MEAN に対して、龍は DRAGON_LIFE_BASE+N+DRAGON_LIFE_PLUS） */
-const dragonLifeBonus = (state) => state.form === 'dragon' ? exports.DRAGON_LIFE_BASE + state.n + exports.DRAGON_LIFE_PLUS - exports.MIKO_LIFE_MEAN : 0;
+/** 龍のライフ平均の加算分（巫女のライフ平均 MIKO_LIFE_MEAN に対して、龍は DRAGON_LIFE_BASE+N） */
+const dragonLifeBonus = (state) => state.form === 'dragon' ? exports.DRAGON_LIFE_BASE + state.n - exports.MIKO_LIFE_MEAN : 0;
 exports.dragonLifeBonus = dragonLifeBonus;
 /** 龍の手番開始時の魔力加算 */
 const dragonMagicBonus = (state) => (state.form === 'dragon' ? state.n : 0);
@@ -172,3 +190,10 @@ exports.applyBulwark = applyBulwark;
 /** 龍の防壁を持つ席（龍の形態の龍神の巫女で、勝者 winner 以外）。いなければ -1 */
 const dragonBulwarkHolder = (characters, dragon, symbols, winner) => characters.findIndex((c, seat) => { var _a; return c === 'dragonMiko' && ((_a = dragon[seat]) === null || _a === void 0 ? void 0 : _a.form) === 'dragon' && symbols[seat] !== winner; });
 exports.dragonBulwarkHolder = dragonBulwarkHolder;
+/**
+ * 自陣のオブジェクトが破壊されたマス（prev にあった自陣のオブジェクトが、next では空きマスになっている）。
+ * 乗っ取られたマス（持ち主が変わってオブジェクトが残る）は含まない。龍の形態はこれが1つでもあると巫女に戻る。
+ * 比べる区間に自分の手番を含めない（覚醒や期限切れで自分から消すオブジェクトは、壊されたことに数えない）。
+ */
+const destroyedOwnObjectCells = (prev, next, player) => prev.map((sq, i) => (sq.object !== undefined && sq.player === player && next[i].player === undefined && !next[i].object ? i : -1)).filter((i) => i !== -1);
+exports.destroyedOwnObjectCells = destroyedOwnObjectCells;

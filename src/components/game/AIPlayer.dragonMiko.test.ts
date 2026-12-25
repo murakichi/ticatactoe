@@ -14,37 +14,31 @@ describe('龍神の巫女のAI（#527）', () => {
         return a;
     };
 
-    it('覚醒する4つ目の置き先は、囲みの中に自分のコマを巻き込まない位置を選ぶ', () => {
+    it('覚醒する4つ目の置き先は、結んだ範囲で消える敵が多く自分のコマが少ない（評価が最大の）マスを選ぶ', () => {
         const b = mk(5);
-        // 角を斜めに切る型の3つ（(0,3)(1,2)(2,1)）。4つ目の候補は (3,0)。囲まれる範囲は角側の (0,0)(0,1)(0,2)(1,0)(1,1)(2,0)
-        [at(0, 3), at(1, 2), at(2, 1)].forEach((i) => { b[i] = fort(); });
-        b[at(0, 0)] = { player: '💙', bind: 3, effects: [] }; // 自分のコマが角側にある
-        b[at(1, 1)] = { player: '⭕', bind: 3, effects: [] }; // 敵のコマも角側にある
+        [at(0, 0), at(0, 4), at(4, 0)].forEach((i) => { b[i] = fort(); });
+        b[at(3, 3)] = { player: '💙', bind: 3, effects: [] }; // 自分のコマ
+        b[at(1, 1)] = { player: '⭕', bind: 3, effects: [] }; // 敵のコマ
+        b[at(1, 2)] = { player: '⭕', bind: 3, effects: [] };
+        const score = (i: number): number | null => {
+            const plan = awakenPlan(b.map((sq, j) => (j === i ? fort() : sq)), '💙');
+            if (!plan) return null;
+            const enemyGone = plan.enclosed.filter((j) => b[j].player === '⭕').length;
+            const ownLost = plan.enclosed.filter((j) => b[j].player === '💙' && !b[j].object).length;
+            return plan.n + 2 * enemyGone - 4 * ownLost;
+        };
         const cell = ai().mikoBuildCell(b, '💙');
         expect(cell).not.toBeNull();
-        const hyp = b.map((sq, j) => (j === cell ? fort() : sq));
-        const plan = awakenPlan(hyp, '💙');
-        expect(plan).not.toBeNull();
-        // 自分のコマ (0,0) が囲みに入らない置き先、または入っても代わりに多く敵を消す位置を選んでいる（少なくとも最悪の選択ではない）
-        const ownLost = plan!.enclosed.filter((j) => b[j].player === '💙').length;
-        const worst = (() => {
-            let m = 0;
-            for (let i = 0; i < b.length; i++) {
-                if (b[i].player || b[i].object) continue;
-                const p = awakenPlan(b.map((sq, j) => (j === i ? fort() : sq)), '💙');
-                if (p) m = Math.max(m, p.enclosed.filter((j) => b[j].player === '💙').length);
-            }
-            return m;
-        })();
-        expect(worst).toBeGreaterThanOrEqual(1); // 巻き込む置き先が存在する
-        expect(ownLost).toBeLessThanOrEqual(worst);
+        const best = Math.max(...b.map((sq, i) => (sq.player || sq.object ? -Infinity : (score(i) ?? -Infinity))));
+        expect(score(cell as number)).toBe(best);
     });
 
-    it('建造物が3つ未満のときは、角を斜めに切る型へ寄せる', () => {
+    it('建造物が3つ未満のときは、すでにある建造物から遠いマス（最初は盤の角）へ置いて結ぶ範囲を広げる', () => {
+        const none = mk(5);
+        expect([at(0, 0), at(0, 4), at(4, 0), at(4, 4)]).toContain(ai().mikoBuildCell(none, '💙'));
         const b = mk(5);
-        b[at(0, 3)] = fort();
-        const cell = ai().mikoBuildCell(b, '💙');
-        expect([at(1, 2), at(2, 1), at(3, 0)]).toContain(cell);
+        b[at(0, 0)] = fort();
+        expect(ai().mikoBuildCell(b, '💙')).toBe(at(4, 4));
     });
 
     it('龍は空きマスが少ないと、祈りで建造物を増やさない（盤が建造物で埋まって決着しない膠着の対策）', () => {

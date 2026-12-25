@@ -1,13 +1,13 @@
 // Game.tsx から切り出したスキルのハンドラ群: 龍神の巫女（#527）の覚醒・八百万の祈り・龍の咆哮・龍の防壁
 // 純粋ロジックは dragon.ts（sim/engine.js と共有）。Game の変数は scope(g) で、あとで定義されるものは late() 経由で受け取る
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { CharacterId } from '../../types/Character';
 import { Player, seatOf } from '../../types/Player';
 import { SquareInfo } from '../../types/SquareInfo';
 import { SkillCosts } from './skillCosts';
 import { SkillEffectType } from './BoardEffects';
 import { PlayEffectExtra } from './usePresentation';
-import { DragonState, applyAwaken, awakenPlan, pickPrayerKind, prayerUsable, roar, roarUsable } from './dragon';
+import { DragonState, applyAwaken, awakenPlan, destroyedOwnObjectCells, newDragonState, pickPrayerKind, prayerUsable, roar, roarUsable } from './dragon';
 import { GameLate } from './gameLate';
 
 export interface DragonScope {
@@ -32,6 +32,24 @@ export interface DragonScope {
 export const useDragonSkills = (g: DragonScope, late: () => GameLate) => {
     const { symbols, characters, currentBoard, currentTurnPlayer, turnSeat, currentTurn, setCurrentTurn, setCurrentBoard, addLog, flashCells, playEffect, spendMagic, costTableFor, deckBySeat, dragon, setDragonAt } = g;
 
+    // 龍が巫女に戻る: 自陣のオブジェクトが（自分以外の手番に）破壊されたら、龍の形態が解けて巫女に戻る。盤面が変わるたびに直前の盤面と比べる。
+    // 乗っ取られただけのマスは数えない。覚醒で自分から消す建造物も数えない（下の覚醒の処理が、消したあとの盤面を覚えさせる）。
+    // 覚醒の処理より先に宣言すること（同じ盤面の変化で、覚醒の側が最後に覚え直す）
+    const objectBoard = useRef<SquareInfo[] | null>(null);
+    useEffect(() => {
+        const prev = objectBoard.current;
+        objectBoard.current = currentBoard;
+        if (!prev || prev.length !== currentBoard.length) return;
+        characters.forEach((c, seat) => {
+            if (c !== 'dragonMiko' || dragon[seat].form !== 'dragon' || seat === turnSeat) return;
+            const lost = destroyedOwnObjectCells(prev, currentBoard, symbols[seat]);
+            if (lost.length === 0) return;
+            addLog(`${symbols[seat]}の龍: 自陣のオブジェクトが破壊され、巫女に戻る`);
+            flashCells(lost);
+            setDragonAt(seat, newDragonState());
+        });
+    }, [currentBoard]);
+
     // 覚醒: 巫女のとき自陣の建造物が4つになったら、囲んだ範囲と自陣の建造物を消滅させて龍になる（どのスキルで建造物が増えても、盤面の変化で判定する）
     useEffect(() => {
         characters.forEach((c, seat) => {
@@ -44,6 +62,7 @@ export const useDragonSkills = (g: DragonScope, late: () => GameLate) => {
             flashCells([...plan.enclosed, ...plan.buildings]);
             playEffect('judge', undefined, [...plan.enclosed, ...plan.buildings], '龍神降臨');
             setDragonAt(seat, { form: 'dragon', n });
+            objectBoard.current = board; // 消した建造物を『破壊された』と数えない
             setCurrentBoard(board);
         });
     }, [currentBoard]);

@@ -1,7 +1,7 @@
 // 自動生成: src/components/game/aiDragon.ts (node scripts/gen-sim-shared.js)。手で編集しない。
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.dragonMethods = exports.cornerCuts = exports.PRAYER_MAX_PER_TURN = exports.DRAGON_EMPTY_RESERVE = exports.BUILDING_CAP = exports.ROAR_MIN_VICTIMS = void 0;
+exports.dragonMethods = exports.PRAYER_MAX_PER_TURN = exports.DRAGON_EMPTY_RESERVE = exports.BUILDING_CAP = exports.ROAR_MIN_VICTIMS = void 0;
 const boardGeometry_1 = require("./boardGeometry");
 const dragon_1 = require("./dragon");
 const objects_1 = require("./objects");
@@ -17,18 +17,6 @@ exports.BUILDING_CAP = 5;
 exports.DRAGON_EMPTY_RESERVE = 4;
 /** 1手番に祈りを重ねる上限（覚醒に必要な建造物の数） */
 exports.PRAYER_MAX_PER_TURN = dragon_1.AWAKEN_BUILDINGS;
-/** 盤の4つの角を斜めに切る4マスの組（囲める範囲が最大6マス） */
-const cornerCuts = (size) => {
-    const at = (r, c) => r * size + c;
-    const d = 3;
-    return [
-        [0, 1, 2, 3].map((r) => at(r, d - r)),
-        [0, 1, 2, 3].map((r) => at(r, size - 1 - d + r)),
-        [0, 1, 2, 3].map((r) => at(size - 1 - r, d - r)),
-        [0, 1, 2, 3].map((r) => at(size - 1 - r, size - 1 - d + r)),
-    ];
-};
-exports.cornerCuts = cornerCuts;
 const lockedEmpty = () => ({ player: undefined, bind: 0, effects: [{ effect: '🔑' }] });
 exports.dragonMethods = {
     mikoBuildCell(real, me) {
@@ -52,20 +40,19 @@ exports.dragonMethods = {
             if (best)
                 return best.cell;
         }
+        // 1〜3つ目: 4つを直線で結んだ範囲が広くなるよう、すでにある自陣の建造物から遠い空きマス（最初は盤の角）に置く。
+        // 同点なら番号の小さいマス
         const size = Math.round(Math.sqrt(real.length));
-        const mine = (i) => (0, ObjectKind_1.isBuilding)(real[i]) && real[i].player === me;
+        const own = (0, dragon_1.ownBuildingCells)(real, me);
         let best = null;
-        for (const cut of (0, exports.cornerCuts)(size)) {
-            const have = cut.filter(mine).length;
-            const open = cut.filter((i) => (0, objects_1.objectLandable)(real[i]));
-            // 型の4マスのうち、建造物でも空きでもないマス（敵のコマなど）があれば、この型は作れない
-            if (have + open.length < dragon_1.AWAKEN_BUILDINGS || open.length === 0)
+        for (let i = 0; i < real.length; i++) {
+            if (!(0, objects_1.objectLandable)(real[i]))
                 continue;
-            // 角に近い（囲む範囲が広い）マスから置く。同点なら番号の小さいマス
-            const cell = open[0];
-            const score = have * 10 - cut.indexOf(cell);
-            if (!best || score > best.score)
-                best = { cell, score };
+            const r = Math.floor(i / size);
+            const c = i % size;
+            const spread = own.length === 0 ? -Math.min(r, size - 1 - r) - Math.min(c, size - 1 - c) : Math.min(...own.map((j) => Math.abs(Math.floor(j / size) - r) + Math.abs((j % size) - c)));
+            if (!best || spread > best.score)
+                best = { cell: i, score: spread };
         }
         return best ? best.cell : null;
     },
