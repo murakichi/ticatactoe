@@ -24,8 +24,30 @@ export const DRAGON_N_CAP = Infinity;
 export type DragonForm = 'miko' | 'dragon';
 
 /** 席ごとの形態。n は覚醒時に消したマスの数（巫女のときは 0） */
-export type DragonState = { form: DragonForm; n: number };
+export type DragonState = { form: DragonForm; n: number; age?: number };
 export const newDragonState = (): DragonState => ({ form: 'miko', n: 0 });
+
+/** 龍でいられる自分の手番の数。覚醒した手番を1ターン目と数え、この数に達した手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る */
+export const DRAGON_LIFETIME = 10;
+
+/** 龍の手番が1つ終わったときの経過。10ターン目なら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
+export const tickDragonAge = (state: DragonState): { state: DragonState; expired: boolean } => {
+    if (state.form !== 'dragon') return { state, expired: false };
+    const age = (state.age ?? 0) + 1;
+    return { state: { ...state, age }, expired: age >= DRAGON_LIFETIME };
+};
+
+/** 期限切れ: 自陣のオブジェクトをすべて破壊して空きマスにする（式神を含む。board を直接書き換える）。壊したマスを返す */
+export const expireDragonObjects = (board: SquareInfo[], player: Player): number[] => {
+    const cells: number[] = [];
+    board.forEach((sq, i) => {
+        if (sq.object !== undefined && sq.player === player) {
+            board[i] = empty();
+            cells.push(i);
+        }
+    });
+    return cells;
+};
 
 export const isDragonMiko = (c: CharacterId | undefined): boolean => c === 'dragonMiko';
 
@@ -194,7 +216,7 @@ export const dragonBulwarkHolder = (characters: readonly CharacterId[], dragon: 
 /**
  * 自陣のオブジェクトが破壊されたマス（prev にあった自陣のオブジェクトが、next では空きマスになっている）。
  * 乗っ取られたマス（持ち主が変わってオブジェクトが残る）は含まない。龍の形態はこれが1つでもあると巫女に戻る。
- * 比べる区間に自分の手番を含めない（覚醒で自分から消す建造物は、壊されたことに数えない）。
+ * 比べる区間に自分の手番を含めない（覚醒や期限切れで自分から消すオブジェクトは、壊されたことに数えない）。
  */
 export const destroyedOwnObjectCells = (prev: readonly SquareInfo[], next: readonly SquareInfo[], player: Player): number[] =>
     prev.map((sq, i) => (sq.object !== undefined && sq.player === player && next[i].player === undefined && !next[i].object ? i : -1)).filter((i) => i !== -1);

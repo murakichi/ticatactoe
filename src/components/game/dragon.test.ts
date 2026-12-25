@@ -1,6 +1,6 @@
 import { SquareInfo } from '../../types/SquareInfo';
 import { CharacterId } from '../../types/Character';
-import { awakenPlan, applyAwaken, enclosedCells, roar, roarVictims, destroyedOwnObjectCells, dragonLifeBonus, dragonMagicBonus, MIKO_LIFE_MEAN } from './dragon';
+import { awakenPlan, applyAwaken, enclosedCells, roar, roarVictims, destroyedOwnObjectCells, dragonLifeBonus, dragonMagicBonus, MIKO_LIFE_MEAN, DRAGON_LIFETIME, tickDragonAge, expireDragonObjects } from './dragon';
 import { OBJECT_LIFE } from './objects';
 
 const E = (): SquareInfo => ({ player: undefined, bind: 0, effects: [] });
@@ -129,5 +129,24 @@ describe('龍神の巫女（#527）', () => {
         expect(r.blocked).toEqual([at(5, 2, 3)]);
         expect(r.destroyed).toBe(0);
         expect(b[at(5, 2, 3)].player).toBe('⭕');
+    });
+    it('10ターン経過: 龍の手番の終わりに数え、10ターン目で自陣のオブジェクトをすべて破壊する（敵のものと通常のコマは残る）', () => {
+        let st = { form: 'dragon' as const, n: 6 };
+        for (let i = 1; i < DRAGON_LIFETIME; i++) {
+            const t = tickDragonAge(st);
+            expect(t.expired).toBe(false);
+            st = t.state as typeof st;
+        }
+        expect(tickDragonAge(st).expired).toBe(true);
+        expect(tickDragonAge({ form: 'miko', n: 0 }).expired).toBe(false);
+        const b = mk(5);
+        build(b, at(5, 0, 0));
+        build(b, at(5, 2, 2));
+        build(b, at(5, 4, 4), '⭕');
+        piece(b, at(5, 1, 1), '💙');
+        expect(expireDragonObjects(b, '💙').sort((a, c) => a - c)).toEqual([at(5, 0, 0), at(5, 2, 2)]);
+        expect(b[at(5, 0, 0)].object).toBeUndefined();
+        expect(b[at(5, 4, 4)].object).toBe('fort');
+        expect(b[at(5, 1, 1)].player).toBe('💙');
     });
 });

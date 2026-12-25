@@ -1,6 +1,6 @@
 // Game.tsx から切り出したハンドラ群: ターン開始の効果・勝敗判定まわりの useEffect 群（実行順を保つため同じ位置で呼ぶ）
 // 本体は Game.tsx にあったものをそのまま移した。Game の変数は scope(g) で、あとで定義されるもの(calculateCost など)は late() 経由で受け取る
-import { DragonState, applyBulwark, dragonBulwarkHolder, dragonLifeBonus, dragonMagicBonus, newDragonState } from './dragon';
+import { DragonState, applyBulwark, dragonBulwarkHolder, dragonLifeBonus, dragonMagicBonus, expireDragonObjects, newDragonState, tickDragonAge } from './dragon';
 import { BurstType } from './BoardEffects';
 import { RampState } from './gear';
 import { GearTurnState } from './gearTurn';
@@ -196,8 +196,23 @@ export const useTurnEffects = (g: TurnEffectsScope, late: () => GameLate) => {
             // 席ごとのギア・導線・廃墟の状態の更新は gearTurn.ts で sim と共有。魔力や演出は戻り値を見て行う
             // 見ざる地蔵・閻魔の舌: 終わった手番で付いたエフェクトを処理する（手番の頭の盤面との差分。objects.ts の enforceEffectRules）
             let startBoard = currentBoard;
+            // 龍神の巫女: 龍の手番が終わるたびに経過を数え、10ターン目の終わりに自陣のオブジェクトをすべて破壊して巫女に戻る（dragon.ts）
+            if (characters[turnSeat] === 'dragonMiko' && dragon[turnSeat]?.form === 'dragon') {
+                const t = tickDragonAge(dragon[turnSeat]);
+                if (t.expired) {
+                    const db = currentBoard.slice();
+                    const lost = expireDragonObjects(db, symbols[turnSeat]);
+                    addLog(`${symbols[turnSeat]}の龍: 10ターンが経ち、自陣のオブジェクト${lost.length}個が壊れて巫女に戻る`);
+                    if (lost.length > 0) {
+                        flashCells(lost);
+                        startBoard = db;
+                        setCurrentBoard(db);
+                    }
+                    setDragonAt(turnSeat, newDragonState());
+                } else setDragonAt(turnSeat, t.state);
+            }
             {
-                const eb = currentBoard.slice();
+                const eb = startBoard.slice();
                 const er = enforceEffectRules(eb, effectSnap.current, symbols[turnSeat]);
                 if (er.removed.length > 0 || er.zeroed.length > 0) {
                     if (er.removed.length > 0) addLog(`見ざる地蔵: ${er.removed.map(posName).join('・')}に付いたエフェクトが消えた`);

@@ -1,7 +1,7 @@
 // 自動生成: src/components/game/dragon.ts (node scripts/gen-sim-shared.js)。手で編集しない。
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.destroyedOwnObjectCells = exports.dragonBulwarkHolder = exports.applyBulwark = exports.pickPrayerKind = exports.prayerUsable = exports.prayerKinds = exports.roarUsable = exports.roar = exports.roarVictims = exports.dragonMagicBonus = exports.dragonLifeBonus = exports.applyAwaken = exports.awakenPlan = exports.enclosedCells = exports.ownBuildingCells = exports.isDragonMiko = exports.newDragonState = exports.DRAGON_N_CAP = exports.DRAGON_LIFE_BASE = exports.MIKO_LIFE_MEAN = exports.AWAKEN_BUILDINGS = void 0;
+exports.destroyedOwnObjectCells = exports.dragonBulwarkHolder = exports.applyBulwark = exports.pickPrayerKind = exports.prayerUsable = exports.prayerKinds = exports.roarUsable = exports.roar = exports.roarVictims = exports.dragonMagicBonus = exports.dragonLifeBonus = exports.applyAwaken = exports.awakenPlan = exports.enclosedCells = exports.ownBuildingCells = exports.isDragonMiko = exports.expireDragonObjects = exports.tickDragonAge = exports.DRAGON_LIFETIME = exports.newDragonState = exports.DRAGON_N_CAP = exports.DRAGON_LIFE_BASE = exports.MIKO_LIFE_MEAN = exports.AWAKEN_BUILDINGS = void 0;
 const ObjectKind_1 = require("./ObjectKind");
 const boardGeometry_1 = require("./boardGeometry");
 const charge_1 = require("./charge");
@@ -17,6 +17,29 @@ exports.DRAGON_LIFE_BASE = 3;
 exports.DRAGON_N_CAP = Infinity;
 const newDragonState = () => ({ form: 'miko', n: 0 });
 exports.newDragonState = newDragonState;
+/** 龍でいられる自分の手番の数。覚醒した手番を1ターン目と数え、この数に達した手番の終わりに、自陣のオブジェクトをすべて破壊して巫女に戻る */
+exports.DRAGON_LIFETIME = 10;
+/** 龍の手番が1つ終わったときの経過。10ターン目なら expired（呼び出し側が expireDragonObjects で盤面を直し、巫女に戻す）。巫女なら変化なし */
+const tickDragonAge = (state) => {
+    var _a;
+    if (state.form !== 'dragon')
+        return { state, expired: false };
+    const age = ((_a = state.age) !== null && _a !== void 0 ? _a : 0) + 1;
+    return { state: { ...state, age }, expired: age >= exports.DRAGON_LIFETIME };
+};
+exports.tickDragonAge = tickDragonAge;
+/** 期限切れ: 自陣のオブジェクトをすべて破壊して空きマスにする（式神を含む。board を直接書き換える）。壊したマスを返す */
+const expireDragonObjects = (board, player) => {
+    const cells = [];
+    board.forEach((sq, i) => {
+        if (sq.object !== undefined && sq.player === player) {
+            board[i] = empty();
+            cells.push(i);
+        }
+    });
+    return cells;
+};
+exports.expireDragonObjects = expireDragonObjects;
 const isDragonMiko = (c) => c === 'dragonMiko';
 exports.isDragonMiko = isDragonMiko;
 const empty = () => ({ player: undefined, bind: 0, effects: [] });
@@ -170,7 +193,7 @@ exports.dragonBulwarkHolder = dragonBulwarkHolder;
 /**
  * 自陣のオブジェクトが破壊されたマス（prev にあった自陣のオブジェクトが、next では空きマスになっている）。
  * 乗っ取られたマス（持ち主が変わってオブジェクトが残る）は含まない。龍の形態はこれが1つでもあると巫女に戻る。
- * 比べる区間に自分の手番を含めない（覚醒で自分から消す建造物は、壊されたことに数えない）。
+ * 比べる区間に自分の手番を含めない（覚醒や期限切れで自分から消すオブジェクトは、壊されたことに数えない）。
  */
 const destroyedOwnObjectCells = (prev, next, player) => prev.map((sq, i) => (sq.object !== undefined && sq.player === player && next[i].player === undefined && !next[i].object ? i : -1)).filter((i) => i !== -1);
 exports.destroyedOwnObjectCells = destroyedOwnObjectCells;
